@@ -1,0 +1,65 @@
+name: IndexNow — 바뀐 페이지를 검색엔진에 알리기
+
+# main 에 데이터나 페이지 코드가 반영되면, Cloudflare 배포가 끝날 즈음(3분 뒤)
+# 최근 3일 안에 바뀐 주소를 IndexNow(네이버·빙 등)에 알립니다.
+# Actions 탭에서 직접 실행할 때 all=true 를 고르면 전체 주소를 알립니다.
+on:
+  push:
+    branches: [main]
+    paths:
+      - "data/**"
+      - "build.py"
+      - "build_outputs.py"
+      - "pages_*.py"
+      - "seo.py"
+      - "content_ko.py"
+  workflow_dispatch:
+    inputs:
+      all:
+        description: "전체 페이지 알리기"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: 사이트맵 만들기
+        run: python3 build.py
+      - name: Cloudflare 배포 기다리기
+        run: sleep 180
+      - name: IndexNow 로 알리기
+        env:
+          ALL: ${{ github.event.inputs.all || 'false' }}
+        run: |
+          python3 - <<'PY'
+          import datetime, json, os, re, urllib.request
+          src = open("build.py", encoding="utf-8").read()
+          key = re.search(r'"INDEXNOW_KEY":\s*"([0-9a-zA-Z-]+)"', src).group(1)
+          base = re.search(r'"BASE_URL":\s*"([^"]+)"', src).group(1).rstrip("/")
+          host = base.split("//", 1)[1]
+          xml = open("dist/sitemap.xml", encoding="utf-8").read()
+          since = (datetime.date.today() - datetime.timedelta(days=3)).isoformat()
+          urls = [u for u, lm in re.findall(r"<loc>([^<]+)</loc>(?:<lastmod>([^<]+)</lastmod>)?", xml)
+                  if os.environ.get("ALL") == "true" or not lm or lm >= since]
+          print(f"알릴 주소 {len(urls)}개")
+          if not urls:
+              raise SystemExit(0)
+          body = json.dumps({"host": host, "key": key, "keyLocation": f"{base}/{key}.txt", "urlList": urls[:10000]}).encode()
+          req = urllib.request.Request("https://api.indexnow.org/indexnow", data=body,
+                                       headers={"Content-Type": "application/json; charset=utf-8"})
+          try:
+              with urllib.request.urlopen(req, timeout=30) as r:
+                  print("IndexNow 응답", r.status)
+          except urllib.error.HTTPError as e:
+              print("IndexNow 응답", e.code, e.read()[:200])
+              if e.code not in (200, 202):
+                  raise
+          PY

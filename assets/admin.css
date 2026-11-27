@@ -41,7 +41,7 @@ h2{font-size:15.5px;color:var(--navy);margin-bottom:10px}
 .btn.pri:disabled{background:#C9D3EC;border-color:#C9D3EC;cursor:not-allowed}
 .btn.danger{color:var(--danger);border-color:#F0C9C4}
 .btn.sm{padding:6px 11px;font-size:13px}
-.tiles{display:grid;grid-template-columns:repeat(4,1fr);gap:14px;margin-bottom:18px}
+.tiles{display:grid;grid-template-columns:repeat(5,1fr);gap:14px;margin-bottom:18px}
 .tile{background:#fff;border:1px solid var(--line);border-radius:14px;padding:18px}
 .tile b{display:block;font-size:30px;color:var(--navy);letter-spacing:-.03em;line-height:1.15}
 .tile span{font-weight:700;font-size:14px}
@@ -111,3 +111,7 @@ textarea{resize:vertical;line-height:1.6}
   .cols,.edit,.form{grid-template-columns:1fr}
   .aside{position:static}
 }
+
+.gate .warn{color:#8A5A00}
+.gate h2 small{font-weight:500}
+.seo{border-color:#D6E0FF}

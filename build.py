@@ -12,9 +12,12 @@ FACT&DO (팩트앤두) 정적 사이트 생성기
 2) data/services.json : 탐색 페이지 데이터
 3) content_ko.py      : 정책 초안·검증 기준 원문
 """
-import json, os, shutil, html, types, hashlib
+import json, os, re, shutil, html, types, hashlib
 import content_ko as C
 import pages_fact as F
+import pages_guides as G
+import build_outputs as O
+import seo as S
 
 # ─────────────────────────────────────────────────────────────
 # CONFIG — 여기만 고치면 사이트 전반에 반영됩니다
@@ -39,6 +42,15 @@ CONFIG = {
     # 네이버 소유확인 HTML 파일명 (파일 업로드 방식 — 둘 중 하나만 인식되면 됩니다)
     "NAVER_VERIFY_FILE": "naverec3ee427f0af386a5824d93c3ad69a61.html",
     "YEAR": "2026",
+    # 검색엔진 소유확인 코드 (관리자 화면 > 사이트 설정에서도 입력 가능)
+    "GOOGLE_VERIFY": "",
+    "BING_VERIFY": "",
+    # IndexNow 키 — 새 글을 네이버·빙에 바로 알릴 때 씁니다(바꾸지 마세요)
+    "INDEXNOW_KEY": "f4d7c2a9e8b14b3c9a6e5d1f0c2b7a84",
+    # 사이트 구조·문구를 마지막으로 크게 고친 날 (사이트맵 lastmod 기준)
+    "SITE_UPDATED": "2026-11-28",
+    # 공식 SNS·블로그 주소 (생기면 site.json 의 SAME_AS 에 쉼표로 넣으세요)
+    "SAME_AS": [],
 }
 
 # data/site.json 에 값이 있으면 위 CONFIG 를 덮어씁니다(관리자 화면 > 사이트 설정에서 고치는 값).
@@ -51,6 +63,8 @@ except FileNotFoundError:
     pass
 for _k in ("REPORT_FORM_URL", "NOTICE", "GITHUB_REPO", "GITHUB_BRANCH"):
     CONFIG.setdefault(_k, "")
+if isinstance(CONFIG.get("SAME_AS"), str):
+    CONFIG["SAME_AS"] = [u.strip() for u in CONFIG["SAME_AS"].split(",") if u.strip()]
 
 DIST = "dist"
 E = html.escape
@@ -83,9 +97,9 @@ WORDMARK = '<span class="wm"><b class="wm-f">FACT</b><b class="wm-a">&amp;</b><b
 
 NAV_ITEMS = [
     ("/fact/", "검증 대상"),
+    ("/guide/", "가이드"),
     ("/reviews/", "팩트리뷰"),
     ("/groups/", "실행그룹"),
-    ("/results/", "결과"),
     ("/standards/", "검증 기준"),
 ]
 
@@ -124,7 +138,11 @@ def footer():
     </div>
     <div class="foot-links">
       <b>서비스</b>
-      <a href="/fact/">검증 대상</a><a href="/reviews/">팩트리뷰</a><a href="/explore/">생태계 탐색</a><a href="/groups/">실행그룹</a><a href="/results/">결과 데이터</a>
+      <a href="/fact/">검증 대상</a><a href="/reviews/">부업 강의 후기</a><a href="/explore/">생태계 탐색</a><a href="/groups/">실행그룹</a><a href="/results/">결과 데이터</a>
+    </div>
+    <div class="foot-links">
+      <b>가이드</b>
+      <a href="/guide/online-course-refund/">온라인 강의 환불 규정</a><a href="/guide/before-you-pay/">결제 전 확인할 10가지</a><a href="/guide/what-is-gangui-pali/">강의팔이 뜻과 구별법</a><a href="/glossary/">용어집</a><a href="/faq/">자주 묻는 질문</a>
     </div>
     <div class="foot-links">
       <b>신뢰</b>
@@ -146,9 +164,36 @@ def naver_meta():
     code = CONFIG.get("NAVER_VERIFY", "")
     return f'<meta name="naver-site-verification" content="{E(code)}" />' if code else ""
 
-def page(path, title, desc, body, active="", extra_head=""):
-    url = CONFIG["BASE_URL"].rstrip("/") + path
-    full_title = f"{title} · {CONFIG['NAME_KO']} {CONFIG['NAME_EN']}" if path != "/" else title
+def seo_metas():
+    out = []
+    if CONFIG.get("GOOGLE_VERIFY"):
+        out.append(f'<meta name="google-site-verification" content="{E(CONFIG["GOOGLE_VERIFY"])}">')
+    if CONFIG.get("BING_VERIFY"):
+        out.append(f'<meta name="msvalidate.01" content="{E(CONFIG["BING_VERIFY"])}">')
+    return "\n".join(out)
+
+def article_metas(og_type, published, modified):
+    if og_type != "article":
+        return ""
+    out = []
+    if published:
+        out.append(f'<meta property="article:published_time" content="{E(published)}T09:00:00+09:00">')
+    if modified:
+        out.append(f'<meta property="article:modified_time" content="{E(modified)}T09:00:00+09:00">')
+    out.append(f'<meta property="article:author" content="{E(CONFIG["NAME_KO"])} 편집팀">')
+    return "\n".join(out)
+
+def page(path, title, desc, body, active="", extra_head="", ld=None, robots=None, og_type="website",
+         og_image=None, published=None, modified=None):
+    """모든 페이지의 머리말(제목·설명·대표 이미지·구조화 데이터·색인 지시)을 한곳에서 만듭니다."""
+    base = CONFIG["BASE_URL"].rstrip("/")
+    url = base + path
+    full_title = title if (path == "/" or "팩트앤두" in title) else f"{title} | {CONFIG['NAME_KO']}"
+    desc = S.clip(desc, 170)
+    img = base + (og_image or "/assets/og.png")
+    robots = robots or "index,follow,max-image-preview:large,max-snippet:-1,max-video-preview:-1"
+    head_extra = "\n".join(x for x in [naver_meta(), seo_metas(), article_metas(og_type, published, modified),
+                                         S.ld_script(ld) if ld else "", extra_head] if x)
     doc = f"""<!doctype html>
 <html lang="ko">
 <head>
@@ -156,24 +201,33 @@ def page(path, title, desc, body, active="", extra_head=""):
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{E(full_title)}</title>
 <meta name="description" content="{E(desc)}">
-{naver_meta()}
+<meta name="robots" content="{robots}">
 <link rel="canonical" href="{E(url)}">
-<meta property="og:type" content="website">
+<meta property="og:type" content="{og_type}">
+<meta property="og:site_name" content="{E(CONFIG['NAME_KO'])} {E(CONFIG['NAME_EN'])}">
+<meta property="og:locale" content="ko_KR">
 <meta property="og:title" content="{E(full_title)}">
 <meta property="og:description" content="{E(desc)}">
 <meta property="og:url" content="{E(url)}">
-<meta property="og:image" content="{E(CONFIG['BASE_URL'].rstrip('/'))}/assets/og.png">
+<meta property="og:image" content="{E(img)}">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="{E(title)}">
 <meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="{E(full_title)}">
+<meta name="twitter:description" content="{E(desc)}">
+<meta name="twitter:image" content="{E(img)}">
+<meta name="theme-color" content="#ffffff">
+<meta name="format-detection" content="telephone=no">
 <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32.png">
 <link rel="icon" type="image/png" sizes="64x64" href="/favicon-64.png">
 <link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css">
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@ibm/plex-mono@1.1.0/css/ibm-plex-mono-all.min.css">
 <link rel="stylesheet" href="/assets/style.css?v={ver('style.css')}">
-<link rel="alternate" type="application/rss+xml" title="{E(CONFIG['NAME_KO'])} 검증 대상" href="/feed.xml">
-<meta property="og:site_name" content="{E(CONFIG['NAME_KO'])} {E(CONFIG['NAME_EN'])}">
-<meta property="og:locale" content="ko_KR">
-{extra_head}
+<link rel="alternate" type="application/rss+xml" title="{E(CONFIG['NAME_KO'])} 새 글" href="{base}/feed.xml">
+{head_extra}
 </head>
 <body>
 {header(active)}
@@ -217,7 +271,7 @@ def beta_note(text, tag="안내"):
 # ─────────────────────────────────────────────────────────────
 # 페이지: 홈
 # ─────────────────────────────────────────────────────────────
-def build_home(fact_sec=""):
+def build_home(fact_sec="", guide_sec="", home_faq_ld=None):
     loop = "".join(
         f'<li class="loop-step"><b>{i}</b><span>{t}</span><small>{s}</small></li>'
         for i, (t, s) in enumerate([
@@ -287,6 +341,7 @@ def build_home(fact_sec=""):
   {'<div class="wrap">' + f'<p class="beta-note"><span class="beta-tag">원칙</span>확인한 것만 적고, 모르는 것은 ‘미확인’이라고 씁니다. 표본이 없는 화면은 부풀리지 않으며, 비교함·리뷰 초안·그룹 기록은 각자의 브라우저에 저장됩니다.</p>' + '</div>'}
 </section>
 {fact_sec}
+{guide_sec}
 <section class="sec loop-sec">
   <div class="wrap">
     {sec_head("EVIDENCE-TO-ACTION LOOP", "검증이 실행이 되고, 실행이 다시 검증이 됩니다")}
@@ -357,14 +412,10 @@ def build_home(fact_sec=""):
   </div>
 </section>
 """
-    ld = json.dumps({"@context": "https://schema.org", "@graph": [
-        {"@type": "Organization", "name": f"{CONFIG['NAME_KO']} {CONFIG['NAME_EN']}", "url": CONFIG["BASE_URL"],
-         "logo": CONFIG["BASE_URL"].rstrip("/") + "/assets/img/mark-512.png", "slogan": CONFIG["SLOGAN"]},
-        {"@type": "WebSite", "name": CONFIG["NAME_KO"], "alternateName": CONFIG["NAME_EN"], "url": CONFIG["BASE_URL"], "inLanguage": "ko"},
-    ]}, ensure_ascii=False)
-    return page("/", f"{CONFIG['NAME_KO']} {CONFIG['NAME_EN']} — {CONFIG['SLOGAN']} 부업·수익화 교육 검증과 4주 실행그룹",
-                "부업·수익화 강의의 수익 주장과 확인된 사실을 나눠 보여주고, 4주 실행그룹으로 함께 실행해 결과를 데이터로 남기는 독립 플랫폼.",
-                body, active="", extra_head=f'<script type="application/ld+json">{ld}</script>')
+    ld = [S.org_ld(CONFIG), S.website_ld(CONFIG)] + ([home_faq_ld] if home_faq_ld else [])
+    return page("/", "팩트앤두 FACT&DO — 부업 강의 후기·환불·수익 주장 검증",
+                "부업·수익화 강의의 수익 주장과 실제로 확인된 사실을 나눠 보여줍니다. 챌린지클래스, 타이탄클래스, 월부월백 등 강의별 가격·환불 규정·외부 후기와 환불 가이드를 출처와 함께 정리하고, 4주 실행그룹으로 함께 실행합니다.",
+                body, active="", ld=ld)
 
 # ─────────────────────────────────────────────────────────────
 # 페이지: 탐색
@@ -413,9 +464,9 @@ def build_explore(data):
   </div>
 </section>
 """
-    return page("/explore/", "탐색 — 부업·수익화 생태계",
-                "부업·수익화 교육과 실행 채널을 한 기준으로 탐색합니다. 과정·리뷰 표본은 확인일과 함께 표시합니다.",
-                body, active="/explore/")
+    return page("/explore/", "부업·수익화 플랫폼 생태계 탐색 — 강의 판매·실행 모임·거래 채널",
+                "클래스101, 탈잉, 인프런 같은 강의 판매 플랫폼부터 실행 모임, 수익 실행 채널까지 부업·수익화 생태계의 주변 서비스를 한 기준으로 모았습니다. 확인일을 함께 표시합니다.",
+                body, active="/explore/", ld=[S.crumbs_ld(CONFIG, [("홈", "/"), ("생태계 탐색", "/explore/")])])
 
 # ─────────────────────────────────────────────────────────────
 # 페이지: 팩트리뷰 목록 / 작성
@@ -601,7 +652,7 @@ def build_review_new():
 """
     return page("/reviews/new/", "팩트리뷰 작성",
                 "조건·투입·평가·결과·증빙 범위·관계 공개까지, 다음 사람에게 유용한 구조로 리뷰를 작성합니다.",
-                body, active="/reviews/")
+                body, active="/reviews/", robots="noindex,follow")
 
 # ─────────────────────────────────────────────────────────────
 # 페이지: 실행그룹
@@ -658,9 +709,9 @@ def build_groups():
   </div>
 </section>
 """
-    return page("/groups/", "실행그룹 — 4주 스프린트",
-                "목표·주간 체크인·동료 피드백·데모데이. 4주 실행그룹으로 작은 결과를 빠르게 만듭니다.",
-                body, active="/groups/")
+    return page("/groups/", "부업 실행그룹 — 4주 동안 함께 실행하고 결과 남기기",
+                "강의만 듣고 멈추지 않도록, 비슷한 목표를 가진 사람들이 4주 동안 주간 체크인·동료 피드백·데모데이로 함께 실행하고 시간·비용·성과를 기록합니다.",
+                body, active="/groups/", ld=[S.crumbs_ld(CONFIG, [("홈", "/"), ("실행그룹", "/groups/")])])
 
 def build_group_new():
     body = f"""
@@ -710,7 +761,7 @@ def build_group_new():
 """
     return page("/groups/new/", "실행그룹 개설",
                 "결과가 보이는 그룹명, 측정 가능한 공동 목표, 투명한 비용 공개로 4주 실행그룹을 개설합니다.",
-                body, active="/groups/")
+                body, active="/groups/", robots="noindex,follow")
 
 def build_group_room():
     body = f"""
@@ -782,7 +833,7 @@ def build_group_room():
 """
     return page("/groups/room/", "그룹 보드",
                 "4주 실행그룹의 목표·체크인·산출물·피드백·결과로그를 기록하는 보드.",
-                body, active="/groups/")
+                body, active="/groups/", robots="noindex,nofollow")
 
 # ─────────────────────────────────────────────────────────────
 # 페이지: 결과 / 검증 기준 / 소개 / 사전등록
@@ -815,8 +866,8 @@ def build_results():
   </div>
 </section>
 """
-    return page("/results/", "결과 데이터",
-                "성공 사례 나열이 아니라 표본·조건·기간·비용 분리와 함께 보는 결과 데이터.",
+    return page("/results/", "부업 실행 결과 데이터 — 시간·비용·성과 기록",
+                "성공 사례만 모은 수익 인증이 아니라, 표본·출발 조건·기간·비용을 분리해 보는 부업 실행 결과 데이터입니다. 결과 없음과 중단 이유도 함께 기록합니다.",
                 body, active="/results/")
 
 def build_standards():
@@ -888,9 +939,9 @@ def build_standards():
   </div>
 </section>
 """
-    return page("/standards/", "검증 기준 — E0–E5 증빙 레벨과 평가 방법",
-                "E0–E5 증빙 레벨, 리뷰 평가 7차원, 점수 노출 규칙, 언어 원칙, 이의제기 절차, 수익화 금지선을 공개합니다.",
-                body, active="/standards/")
+    return page("/standards/", "부업 강의 후기 검증 기준 — E0–E5 증빙 레벨",
+                "부업 강의 후기와 수익 인증을 어디까지 확인했는지 보여주는 E0–E5 증빙 레벨, 리뷰 평가 7차원, 점수 노출 규칙, 이의제기 절차, 수익화 금지선을 공개합니다.",
+                body, active="/standards/", ld=[S.crumbs_ld(CONFIG, [("홈", "/"), ("검증 기준", "/standards/")])])
 
 def build_about():
     principles = "".join(
@@ -910,6 +961,8 @@ def build_about():
     <span class="eyebrow">ABOUT</span>
     <h1>{E(CONFIG['NAME_KO'])}를 소개합니다</h1>
     <p>{E(CONFIG['TAGLINE'])}</p>
+    <p class="define-inline">팩트앤두(FACT&amp;DO)는 부업·수익화 강의가 판매 페이지에서 주장하는 내용과 실제로 확인된 사실을 나눠 보여주는 독립 검증 플랫폼입니다.
+    강의를 팔거나 추천하지 않고, 가격·환불 규정·수익 인증의 근거·외부 후기를 출처와 확인일과 함께 정리합니다.</p>
   </div>
 </section>
 <section class="sec">
@@ -950,9 +1003,11 @@ def build_about():
   </div>
 </section>
 """
-    return page("/about/", "소개 — FACT는 근거, DO는 태도",
-                "팩트앤두의 브랜드 철학, 7가지 운영 원칙, 그리고 신뢰를 위해 지금 하지 않는 것들.",
-                body, active="")
+    base = CONFIG["BASE_URL"].rstrip("/")
+    return page("/about/", "팩트앤두 소개 — 부업 강의를 검증하는 독립 플랫폼",
+                "팩트앤두(FACT&DO)는 부업·수익화 강의의 수익 주장과 확인된 사실을 나눠 보여주는 독립 검증 플랫폼입니다. 7가지 운영 원칙과 신뢰를 위해 하지 않는 것들을 소개합니다.",
+                body, active="", ld=[S.org_ld(CONFIG), {"@type": "AboutPage", "name": "팩트앤두 소개", "url": base + "/about/",
+                                                       "about": {"@id": base + "/#org"}, "inLanguage": "ko-KR"}])
 
 def build_waitlist():
     form_url = CONFIG["WAITLIST_FORM_URL"]
@@ -998,7 +1053,7 @@ def build_waitlist():
 </section>
 """
     return page("/waitlist/", "사전등록 — 파운딩 리뷰어·1기 실행그룹",
-                "팩트앤두 새 소식, 파운딩 리뷰어, 1기 실행그룹 안내를 순서대로 받아보세요.",
+                "팩트앤두에 새로 등록되는 검증 대상과 가이드, 파운딩 리뷰어 모집, 1기 4주 실행그룹 안내를 순서대로 받아보세요. 이메일은 이 안내 외에 쓰지 않습니다.",
                 body, active="")
 
 # ─────────────────────────────────────────────────────────────
@@ -1031,13 +1086,14 @@ def build_404():
     <p>주소가 바뀌었거나 준비 중인 페이지입니다.</p>
     <div class="hero-cta center">
       <a class="btn btn-cobalt" href="/">홈으로</a>
-      <a class="btn btn-ghost" href="/explore/">탐색으로</a>
+      <a class="btn btn-ghost" href="/fact/">검증 대상 보기</a>
+      <a class="btn btn-ghost" href="/guide/">가이드 보기</a>
     </div>
   </div>
 </section>
 """
     # 404는 dist 루트의 404.html 로 저장 (Cloudflare Pages 규칙)
-    doc_path = page("/404.html", "페이지를 찾을 수 없습니다", "요청한 페이지를 찾을 수 없습니다.", body)
+    doc_path = page("/404.html", "페이지를 찾을 수 없습니다", "요청한 페이지를 찾을 수 없습니다.", body, robots="noindex,follow")
     return doc_path
 
 def build_admin(db):
@@ -1045,7 +1101,8 @@ def build_admin(db):
     out = os.path.join(DIST, "admin")
     os.makedirs(out, exist_ok=True)
     site = {k: CONFIG.get(k, "") for k in ("CONTACT_EMAIL", "WAITLIST_FORM_URL", "REPORT_FORM_URL", "OPENCHAT_URL",
-                                             "NOTICE", "DATA_DATE", "GITHUB_REPO", "GITHUB_BRANCH")}
+                                             "NOTICE", "DATA_DATE", "GITHUB_REPO", "GITHUB_BRANCH", "GOOGLE_VERIFY", "BING_VERIFY")}
+    site["SAME_AS"] = ", ".join(CONFIG.get("SAME_AS") or [])
     with open(os.path.join(out, "db.json"), "w", encoding="utf-8") as f:
         json.dump({**db, "site": site}, f, ensure_ascii=False)
     for name in ("admin.css", "admin.js"):
@@ -1063,7 +1120,7 @@ def build_admin(db):
 </head>
 <body>
 <div id="app"><p class="boot">불러오는 중…</p></div>
-<script>window.FD_ADMIN={{repo:{json.dumps(site['GITHUB_REPO'])},branch:{json.dumps(site['GITHUB_BRANCH'] or 'main')}}};</script>
+<script>window.FD_ADMIN={{repo:{json.dumps(site['GITHUB_REPO'])},branch:{json.dumps(site['GITHUB_BRANCH'] or 'main')},indexnow:{json.dumps(CONFIG.get('INDEXNOW_KEY',''))}}};</script>
 <script src="/assets/admin.js?v={ver('admin.js')}"></script>
 </body>
 </html>"""
@@ -1094,45 +1151,63 @@ def main():
     for icon in ("favicon-32.png", "favicon-64.png", "apple-touch-icon.png"):
         shutil.copy(os.path.join("assets", icon), os.path.join(DIST, icon))
 
-    # 검증 대상·후기·공공기록 로드
+    # 검증 대상·후기·공공기록·가이드 로드
     def load(name):
         with open(f"data/{name}.json", encoding="utf-8") as f:
             return json.load(f).get("items", [])
     targets, reviews, records, cases = load("targets"), load("reviews"), load("records"), load("cases")
-    ctx = types.SimpleNamespace(page=page, CONFIG=CONFIG, sec_head=sec_head, beta_note=beta_note)
-    pub_targets = F.public(targets)
+    guides, topics, glossary, faq = load("guides"), load("topics"), load("glossary"), load("faq")
 
-    # 페이지 생성
-    paths = [
-        build_home(F.home_fact_section(ctx, targets, reviews, records)),
-        F.build_fact_index(ctx, targets, reviews),
-        build_explore(data),
-        F.build_reviews_page(ctx, targets, reviews),
-        build_review_new(),
-        build_groups(),
-        build_group_new(),
-        build_group_room(),
-        build_results(),
-        build_standards(),
-        F.build_records_page(ctx, records),
-        F.build_report_page(ctx, C.DISPUTE_STEPS),
-        build_about(),
-        build_waitlist(),
-        build_policy("/policies/terms/", "이용약관 (초안)", C.TERMS,
-                     "팩트앤두 이용약관 초안 — 서비스 성격, 금지 행위, 관계 공개 의무, 책임의 한계."),
-        build_policy("/policies/privacy/", "개인정보 처리방침 (초안)", C.PRIVACY,
-                     "팩트앤두 개인정보 처리방침 초안 — 수집 항목과 증빙 자료 처리 원칙."),
-        build_policy("/policies/community/", "커뮤니티 가이드", C.COMMUNITY,
-                     "팩트앤두 커뮤니티 가이드 — 표현 원칙, 금지 행위, 실행그룹 규칙, 신고 절차."),
-    ]
-    lastmod = {"/": CONFIG["DATA_DATE"], "/fact/": CONFIG["DATA_DATE"], "/reviews/": CONFIG["DATA_DATE"]}
+    # 글별 대표 이미지 (assets/og/ 에 있으면 쓰고, 없으면 기본 이미지)
+    if os.path.isdir("assets/og"):
+        shutil.copytree("assets/og", os.path.join(DIST, "assets", "og"))
+    def og_for(kind, slug):
+        rel = f"/assets/og/{kind}-{slug}.png"
+        return rel if os.path.exists("assets" + rel[len("/assets"):]) else "/assets/og.png"
+
+    ctx = types.SimpleNamespace(page=page, CONFIG=CONFIG, sec_head=sec_head, beta_note=beta_note,
+                                og_for=og_for, topics=topics, link_missing=[])
+    pub_targets = F.public(targets)
+    pub_guides, pub_topics = G.public(guides), G.public(topics)
+    guide_sec, home_faq_ld = G.home_guides_section(ctx, guides, faq)
+
+    # 페이지 생성 — (경로, 사이트맵 lastmod)
+    SU = CONFIG["SITE_UPDATED"]
+    newest = lambda *ds: max([d for d in ds if d] or [SU])
+    entries = []
+    def add(path, *dates):
+        entries.append((path, newest(SU, *dates)))
+    add(build_home(F.home_fact_section(ctx, targets, reviews, records), guide_sec, home_faq_ld), CONFIG["DATA_DATE"])
+    add(F.build_fact_index(ctx, targets, reviews), *[t.get("checked") for t in pub_targets])
     for t in pub_targets:
-        pth = F.build_fact_detail(ctx, t, targets, reviews)
-        paths.append(pth)
-        lastmod[pth] = t.get("checked", "")
+        add(F.build_fact_detail(ctx, t, targets, reviews, topics, guides), t.get("checked"))
+    for tp in pub_topics:
+        add(G.build_topic(ctx, tp, targets, reviews, guides), tp.get("updated"))
+    add(G.build_guide_index(ctx, guides, topics), *[g.get("updated") for g in pub_guides])
+    for g in pub_guides:
+        add(G.build_guide(ctx, g, guides, topics, targets, reviews), g.get("updated"))
+    add(G.build_glossary(ctx, glossary))
+    add(G.build_faq(ctx, faq))
+    add(F.build_reviews_page(ctx, targets, reviews), *[r.get("collected") for r in reviews])
+    add(F.build_records_page(ctx, records), *[r.get("date") for r in records])
+    add(F.build_report_page(ctx, C.DISPUTE_STEPS))
+    add(build_explore(data))
+    add(build_groups())
+    add(build_results())
+    add(build_standards())
+    add(build_about())
+    add(build_waitlist())
+    add(build_policy("/policies/terms/", "이용약관 (초안)", C.TERMS,
+                     "팩트앤두 이용약관 초안입니다. 서비스의 성격, 이용자가 하면 안 되는 행위, 리뷰 작성 시 판매자와의 관계 공개 의무, 책임의 한계를 정합니다."))
+    add(build_policy("/policies/privacy/", "개인정보 처리방침 (초안)", C.PRIVACY,
+                     "팩트앤두 개인정보 처리방침 초안입니다. 사전등록·제보 때 받는 정보, 구매·수료 증빙 자료를 다루는 원칙, 보관 기간과 파기 방법을 안내합니다."))
+    add(build_policy("/policies/community/", "커뮤니티 가이드", C.COMMUNITY,
+                     "팩트앤두 커뮤니티 가이드입니다. 리뷰와 실행그룹에서 지킬 표현 원칙, 금지 행위, 4주 실행그룹 운영 규칙, 신고와 이의제기 절차를 정리했습니다."))
+    # 검색 결과에 나올 필요가 없는 화면 (noindex — 사이트맵 제외)
+    noindex = [build_review_new(), build_group_new(), build_group_room()]
     build_404()
     build_admin({"targets": targets, "reviews": reviews, "records": records, "cases": cases,
-                 "services": data["items"]})
+                 "services": data["items"], "guides": guides, "topics": topics, "glossary": glossary, "faq": faq})
 
     # 네이버 소유확인 파일
     nv = CONFIG.get("NAVER_VERIFY_FILE", "")
@@ -1140,34 +1215,16 @@ def main():
         with open(os.path.join(DIST, nv), "w", encoding="utf-8") as f:
             f.write("naver-site-verification: " + nv)
 
-    # robots.txt / sitemap.xml / feed.xml
+    # robots.txt · sitemap.xml · feed.xml · llms.txt · IndexNow 키
     base = CONFIG["BASE_URL"].rstrip("/")
-    with open(os.path.join(DIST, "robots.txt"), "w", encoding="utf-8") as f:
-        f.write(f"User-agent: *\nAllow: /\nDisallow: /admin/\nDisallow: /groups/room/\nDisallow: /cdn-cgi/\n\n"
-                f"User-agent: Yeti\nAllow: /\nDisallow: /admin/\n\nSitemap: {base}/sitemap.xml\n")
-    def url_xml(p):
-        lm = f"<lastmod>{lastmod[p]}</lastmod>" if lastmod.get(p) else ""
-        return f"<url><loc>{base}{p}</loc>{lm}</url>"
-    urls = "".join(url_xml(p) for p in paths if not p.endswith(".html") and p != "/groups/room/")
-    with open(os.path.join(DIST, "sitemap.xml"), "w", encoding="utf-8") as f:
-        f.write('<?xml version="1.0" encoding="UTF-8"?>\n'
-                '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">' + urls + "</urlset>")
-    from email.utils import format_datetime
-    from datetime import datetime, timezone, timedelta
-    def rfc(d):
-        try:
-            return format_datetime(datetime.strptime(d, "%Y-%m-%d").replace(tzinfo=timezone(timedelta(hours=9))))
-        except Exception:
-            return ""
-    rss_items = "".join(
-        f"<item><title>{E(t['name'])}</title><link>{base}/fact/{E(t['id'])}/</link>"
-        f"<guid>{base}/fact/{E(t['id'])}/</guid><description>{E(t.get('summary',''))}</description>"
-        f"<pubDate>{rfc(t.get('checked',''))}</pubDate></item>" for t in pub_targets)
-    with open(os.path.join(DIST, "feed.xml"), "w", encoding="utf-8") as f:
-        f.write('<?xml version="1.0" encoding="UTF-8"?>\n<rss version="2.0"><channel>'
-                f"<title>{E(CONFIG['NAME_KO'])} {E(CONFIG['NAME_EN'])} — 검증 대상</title><link>{base}/fact/</link>"
-                f"<description>부업·수익화 강의의 주장과 확인된 사실</description><language>ko</language>"
-                + rss_items + "</channel></rss>")
+    O.robots(DIST, base)
+    O.sitemap(DIST, base, entries)
+    O.rss(DIST, CONFIG, targets, reviews, guides)
+    O.llms(DIST, CONFIG, targets, reviews, guides, topics, glossary, faq)
+    O.indexnow_key(DIST, CONFIG.get("INDEXNOW_KEY", ""))
+    paths = [p for p, _ in entries] + noindex
+    if ctx.link_missing:
+        print("⚠ 연결할 수 없는 링크 표기:", ", ".join(ctx.link_missing))
 
     total = sum(len(files) for _, _, files in os.walk(DIST))
     print(f"빌드 완료 — 페이지 {len(paths)+1}개, 파일 {total}개 → {DIST}/")

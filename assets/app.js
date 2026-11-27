@@ -164,6 +164,10 @@
     };
     fxChips($("#fx-kinds"), "kind"); fxChips($("#fx-cats"), "cat");
     $("#fx-search").addEventListener("input", function (e) { fx.q = e.target.value; fxRender(); });
+    // 검색엔진 사이트 내 검색(?q=)으로 들어온 경우 검색어를 채워 둡니다
+    var qm = /[?&]q=([^&]+)/.exec(location.search);
+    if (qm) { try { fx.q = decodeURIComponent(qm[1].replace(/\+/g, " ")); } catch (er) { fx.q = ""; }
+      $("#fx-search").value = fx.q; fxRender(); }
   }
 
   /* 제보·정정 페이지 — 어떤 대상에서 넘어왔는지 표시 */

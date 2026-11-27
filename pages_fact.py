@@ -5,7 +5,9 @@ build.py 가 불러 씁니다. 데이터는 data/targets.json, reviews.json, rec
 '공개' 상태인 항목만 페이지로 만들어집니다.
 """
 import html
+import re
 from urllib.parse import urlparse
+import seo as S
 
 E = html.escape
 
@@ -78,6 +80,141 @@ def review_card(r, targets_by_id, show_target=True):
 </article>"""
 
 
+def provider_name(t):
+    return (t.get("provider") or "").split(" — ")[0].split(" · ")[0].strip()
+
+
+def _plain(text):
+    """문장 안에 넣기 좋게 괄호 설명과 ' — ' 뒤 덧붙임을 걷어 냅니다."""
+    text = re.sub(r"\s*\([^)]*\)", "", str(text or "")).split(" — ")[0]
+    return text.strip()
+
+
+def _value(text, checked):
+    """데이터 값에서 확인일 중복 표기를 지웁니다."""
+    v = str(text or "미확인")
+    for pat in (f" · {checked} 확인", f"({checked} 확인)", f" ({checked} 확인)"):
+        v = v.replace(pat, "")
+    return re.sub(r"\(\s*\)", "", v).strip()
+
+
+def answer_text(t, n_rv):
+    """검색 결과·AI 답변에 그대로 인용될 수 있는 '한눈에 보기' 문단"""
+    name = t.get("short_name") or t["name"]
+    kind = t.get("kind", "")
+    prov = _plain(provider_name(t))
+    checked = t.get("checked", "")
+    topic_like = kind == "무료 특강·강연" or "특정 업체" in prov
+    if topic_like:
+        out = [t.get("summary", "")]
+    elif kind == "강의 플랫폼":
+        first = f"{S.josa(name, '은', '는')} 여러 강사의 부업·수익화 강의를 판매하는 플랫폼입니다."
+        if prov and not prov.startswith(name):
+            first += f" 운영 주체는 {prov}입니다."
+        out = [first]
+    else:
+        cats = [c for c in t.get("category", []) if c != "공통"]
+        field = (", ".join(cats) + " 분야 ") if cats else ""
+        out = [f"{S.josa(name, '은', '는')} {prov}에서 판매하는 {field}{kind}입니다." if prov
+               else f"{S.josa(name, '은', '는')} {field}{kind}입니다."]
+    if not topic_like:
+        out.append(f"{checked} 확인 기준 가격 정보는 '{_value(t.get('price'), checked)}', "
+                   f"환불 규정은 '{_value(t.get('refund'), checked)}'입니다.")
+    nc, nf, nu = len(t.get("claims", [])), len(t.get("facts", [])), len(t.get("unknowns", []))
+    lead = "자주 보이는 광고 문구" if topic_like else "판매 페이지의 주장"
+    out.append(f"팩트앤두는 아직 판정하지 않았으며, {lead} {nc}건과 직접 확인한 사실 {nf}건, "
+               f"아직 확인하지 못한 항목 {nu}건" + (f", 외부 공개 후기 {n_rv}건" if n_rv else "") + "을 나눠 정리했습니다.")
+    return out
+
+
+def _fact_value(t, *labels):
+    for f in t.get("facts", []):
+        if any(l in f.get("label", "") for l in labels):
+            return f.get("value", "")
+    return ""
+
+
+def auto_faq(t, rvs):
+    """대상별 자주 묻는 질문 — 데이터에서 자동으로 만듭니다(직접 적은 faq가 있으면 그것을 씁니다)."""
+    if t.get("faq"):
+        return t["faq"]
+    name = t.get("short_name") or t["name"]
+    checked = t.get("checked", "")
+    out = []
+    price = _value(t.get("price"), checked)
+    if price == "미확인":
+        pa = f"{checked} 팩트앤두가 확인한 공개 페이지에서는 가격을 확인하지 못했습니다. 결제 화면에서 할부 전 총액을 꼭 확인하세요."
+    else:
+        pa = (f"{checked} 확인 기준 가격 정보는 '{price}'입니다. 가격은 기수와 할인 기간에 따라 바뀔 수 있으니 "
+              "결제 화면에서 할부 전 총액을 다시 확인하세요.")
+    out.append({"q": f"{name} 가격은 얼마인가요?", "a": pa})
+    rf = _fact_value(t, "환불")
+    rv_ = _value(t.get("refund"), checked)
+    ra = rf or (f"요약하면 '{rv_}'입니다." if rv_ != "미확인" else "공개 페이지에서 환불 규정을 확인하지 못했습니다.")
+    out.append({"q": f"{name} 환불 규정은 어떻게 되나요?", "a": ra + " 법이 정한 기준은 팩트앤두의 온라인 강의 환불 규정 가이드에서 볼 수 있습니다."})
+    prov = provider_name(t)
+    pv = _fact_value(t, "운영 주체", "거래 책임", "사업자")
+    if prov and "특정 업체" not in prov:
+        out.append({"q": f"{name} 운영 회사는 어디인가요?", "a": (pv or f"판매 페이지 표기 기준 {_plain(prov)}입니다.")})
+    read = [r for r in rvs if r.get("read_level") == "본문 확인"]
+    if rvs:
+        if not read:
+            how = "모두 제목과 게시일만 확인해 링크로 안내합니다."
+        elif len(read) == len(rvs):
+            how = "모두 본문을 읽고 요약했습니다."
+        else:
+            how = f"그중 {len(read)}건은 본문을 읽고 요약했고, {len(rvs) - len(read)}건은 링크만 안내합니다."
+        ra2 = (f"팩트앤두는 판매처 밖에 공개된 후기 {len(rvs)}건을 출처와 함께 정리했습니다. {how} "
+               "구매·수료 여부는 팩트앤두가 확인하지 않았으므로 모두 E0(미인증)으로 표시합니다.")
+    else:
+        ra2 = "아직 팩트앤두가 수집한 외부 공개 후기는 없습니다. 판매 페이지 안의 후기는 판매자가 관리하는 공간의 글이라는 점을 감안해서 읽어 주세요."
+    if t.get("internal_reviews"):
+        ra2 += " 판매처 안의 후기: " + t["internal_reviews"]
+    out.append({"q": f"{name} 후기는 어디서 볼 수 있나요?", "a": ra2})
+    unk = t.get("unknowns", [])
+    ta = "팩트앤두는 아직 판정하지 않았습니다."
+    if unk:
+        ta += f" 결제 전에 판단에 필요하지만 확인되지 않은 것은 {_plain(unk[0])}" + (f" 등 {len(unk)}가지입니다." if len(unk) > 1 else "입니다.")
+        ta += " 이 항목을 판매자에게 직접 물어보고 답을 캡처해 두세요."
+    out.append({"q": f"{name}, 믿고 결제해도 될까요?", "a": ta})
+    return out
+
+
+def related_for(t, targets, topics, guides):
+    tb = {x["id"]: x for x in public(targets)}
+    tps = [tp for tp in topics if tp.get("status", "공개") == "공개" and t["id"] in tp.get("target_ids", [])]
+    rel_t, seen = [], {t["id"]}
+    for tp in tps:
+        for i in tp.get("target_ids", []):
+            if i in tb and i not in seen:
+                rel_t.append(tb[i]); seen.add(i)
+    gs = [g for g in guides if g.get("status", "공개") == "공개"]
+    rel_g = [g for g in gs if t["id"] in g.get("related_targets", [])]
+    for tp in tps:
+        for sl in tp.get("guide_slugs", []):
+            g = next((x for x in gs if x["slug"] == sl), None)
+            if g and g not in rel_g:
+                rel_g.append(g)
+    return tps, rel_t[:4], rel_g[:3]
+
+
+def about_ld(t):
+    prov = provider_name(t)
+    if t.get("kind") == "강의 플랫폼":
+        o = {"@type": "Organization", "name": t.get("short_name") or t["name"]}
+        if t.get("url"):
+            o["url"] = t["url"]
+        return o
+    if t.get("kind") in ("유료 강의",):
+        o = {"@type": "Course", "name": t["name"], "description": t.get("summary", "")}
+        if prov:
+            o["provider"] = {"@type": "Organization", "name": prov}
+        if t.get("url"):
+            o["url"] = t["url"]
+        return o
+    return {"@type": "Thing", "name": t["name"]}
+
+
 # ─────────────────────────────────────────────────────────────
 def build_fact_index(ctx, targets, reviews):
     items = public(targets)
@@ -96,11 +233,16 @@ def build_fact_index(ctx, targets, reviews):
         f'<button type="button" class="chip" data-v="{E(c)}">{E(c)}</button>' for c in cats)
     cards = "".join(target_card(t, reviews) for t in items)
     n_rv = len(public(reviews))
+    topics = getattr(ctx, "topics", [])
+    tchips = "".join(f'<a class="topic-chip" href="/topics/{E(tp["slug"])}/">{E(tp["title"])}</a>' for tp in topics if tp.get("status", "공개") == "공개")
+    crumbs = [("홈", "/"), ("검증 대상", "/fact/")]
     body = f"""
 <section class="page-head">
   <div class="wrap">
+    {S.crumbs_html(crumbs)}
     <span class="eyebrow t-cobalt">FACT · 검증 대상</span>
-    <h1>무엇을 주장하고, 무엇이 확인됐는지</h1>
+    <h1>부업 강의 후기·검증 목록</h1>
+    <p class="lead-q">무엇을 주장하고, 무엇이 확인됐는지</p>
     <p>수익을 약속하는 강의·클래스·특강을 하나씩 열어, 판매 페이지의 주장과 우리가 직접 확인한 사실,
     아직 확인하지 못한 것을 나눠 적습니다. 좋다·나쁘다는 판정은 근거가 쌓인 뒤에만 붙입니다.</p>
     <p class="beta-note"><span class="beta-tag">기준</span>현재 {len(items)}개 대상 · 외부 공개 후기 {n_rv}건 · 기준일 {E(ctx.CONFIG['DATA_DATE'])}.
@@ -113,6 +255,7 @@ def build_fact_index(ctx, targets, reviews):
     <div class="chip-row" id="fx-kinds" role="group" aria-label="유형 필터">{kchips}</div>
     <div class="chip-row" id="fx-cats" role="group" aria-label="카테고리 필터">{cchips}</div>
     <p class="ex-meta"><b id="fx-count">{len(items)}</b>개 대상</p>
+    {('<div class="topic-row" aria-label="분야별 비교">' + tchips + '</div>') if tchips else ''}
     <div id="fx-list" class="ex-list">{cards}</div>
     <div id="fx-empty" class="empty" hidden>
       <b>조건에 맞는 대상이 없습니다</b>
@@ -134,14 +277,22 @@ def build_fact_index(ctx, targets, reviews):
   </div>
 </section>
 """
-    return ctx.page("/fact/", "검증 대상 — 부업·수익화 강의의 주장과 확인된 사실",
-                    "부업·수익화 강의와 특강의 수익 주장, 확인된 가격·환불 규정, 미확인 항목, 외부 공개 후기를 출처와 함께 정리합니다.",
-                    body, active="/fact/")
+    ld = [S.crumbs_ld(ctx.CONFIG, crumbs), S.itemlist_ld(ctx.CONFIG, [(t["name"], f"/fact/{t['id']}/") for t in items])]
+    return ctx.page("/fact/", "부업 강의 후기·검증 목록 — 수익 주장과 확인된 사실",
+                    f"챌린지클래스, 타이탄클래스, 월부월백, 자청 AI 올인원 등 부업·수익화 강의 {len(items)}곳의 가격, 환불 규정, 수익 주장과 실제로 확인된 사실, 외부 공개 후기를 출처와 함께 정리합니다.",
+                    body, active="/fact/", ld=ld)
 
 
-def build_fact_detail(ctx, t, targets, reviews):
+def build_fact_detail(ctx, t, targets, reviews, topics=(), guides=()):
     tb = {x["id"]: x for x in targets}
     rvs = reviews_of(reviews, t["id"])
+    C = ctx.CONFIG
+    path = f"/fact/{t['id']}/"
+    crumbs = [("홈", "/"), ("검증 대상", "/fact/"), (t.get("short_name") or t["name"], path)]
+    tps, rel_t, rel_g = related_for(t, targets, topics, guides)
+    faq = auto_faq(t, rvs)
+    ans = answer_text(t, len(rvs))
+    aliases = [a for a in t.get("aliases", []) if a and a != t["name"]]
     claims = "".join(f"<li>{E(c.get('text',''))}{src_link(c.get('src',''))}</li>" for c in t.get("claims", [])) \
         or '<li class="dim">수집된 주장이 없습니다.</li>'
     facts = "".join(
@@ -168,11 +319,24 @@ def build_fact_detail(ctx, t, targets, reviews):
     internal = (f'<p class="fine"><b>판매처 안의 후기</b> — {E(t["internal_reviews"])}</p>' if t.get("internal_reviews") else "")
     official = ext(t.get("url", ""), "공식 페이지 열기", "btn btn-ghost") if t.get("url") else ""
     cats = "".join(f"<span>{E(c)}</span>" for c in t.get("category", []))
+    rel_block = ""
+    if tps:
+        rel_block += ('<section class="rel-block"><h2>같은 분야 한눈에 비교</h2><div class="topic-row">' +
+                      "".join(f'<a class="topic-chip" href="/topics/{E(tp["slug"])}/">{E(tp["title"])} →</a>' for tp in tps) + "</div></section>")
+    if rel_t:
+        rel_block += ('<section class="rel-block"><h2>함께 살펴본 강의</h2><div class="mini-grid">' + "".join(
+            f'<a class="mini-card" href="/fact/{E(x["id"])}/"><span class="mini-kind">{E(x.get("kind",""))}</span><b>{E(x["name"])}</b>'
+            f'<span class="mini-meta mono">가격 {E(S.clip(x.get("price","미확인"), 26))}</span></a>' for x in rel_t) + "</div></section>")
+    if rel_g:
+        rel_block += ('<section class="rel-block"><h2>결제 전에 읽어 볼 가이드</h2><div class="mini-grid">' + "".join(
+            f'<a class="mini-card guide" href="/guide/{E(g["slug"])}/"><span class="mini-kind">{E(g.get("category","가이드"))}</span><b>{E(g["title"])}</b></a>'
+            for g in rel_g) + "</div></section>")
     body = f"""
 <section class="page-head slim">
   <div class="wrap">
-    <p class="crumb mono"><a href="/fact/">검증 대상</a> / {E(t.get('kind',''))}</p>
+    {S.crumbs_html(crumbs)}
     <h1>{E(t['name'])}</h1>
+    {('<p class="aka">다른 이름 · ' + E(' · '.join(aliases)) + '</p>') if aliases else ''}
     <p>{E(t.get('summary',''))}</p>
     <div class="fd-meta">
       <span class="layer-tag {KIND_CLS.get(t.get('kind',''), '')}">{E(t.get('kind',''))}</span>
@@ -186,6 +350,10 @@ def build_fact_detail(ctx, t, targets, reviews):
 <section class="sec">
   <div class="wrap fd-grid">
     <div class="fd-main">
+      <section class="answer-box" aria-label="한눈에 보기">
+        <b>한눈에 보기</b>
+        {''.join('<p>' + E(x) + '</p>' for x in ans)}
+      </section>
       <div class="card fd-box claim-box">
         <span class="eyebrow t-coral">CLAIM · 판매 페이지의 주장</span>
         <p class="fine">판매 페이지에 적힌 내용을 옮긴 것입니다. 사실로 확인됐다는 뜻이 아닙니다.</p>
@@ -204,6 +372,8 @@ def build_fact_detail(ctx, t, targets, reviews):
         {rv_html}
         {internal}
       </div>
+      {S.faq_html(faq, title=(t.get('short_name') or t['name']) + ' 자주 묻는 질문')}
+      {rel_block}
     </div>
     <aside class="fd-side">
       <div class="card">
@@ -229,9 +399,20 @@ def build_fact_detail(ctx, t, targets, reviews):
   </div>
 </section>
 """
-    return ctx.page(f"/fact/{t['id']}/", f"{t['name']} — 주장과 확인된 사실",
-                    (t.get("summary", "") + " 판매 페이지의 주장, 확인된 사실, 미확인 항목, 외부 후기를 출처와 함께 정리했습니다.")[:155],
-                    body, active="/fact/")
+    desc = t.get("seo_desc") or S.clip(
+        f"{t.get('short_name') or t['name']} 가격·환불 규정과 판매 페이지의 수익 주장, 실제로 확인된 사실, 아직 확인되지 않은 항목, "
+        f"외부 공개 후기 {len(rvs)}건을 출처와 함께 정리했습니다. {t.get('checked','')} 확인.", 160)
+    og = ctx.og_for("fact", t["id"])
+    ld = [S.article_ld(C, path, t.get("seo_title") or t["name"], desc, t.get("published") or t.get("checked"), t.get("checked"),
+                       image=C["BASE_URL"].rstrip("/") + og, about=about_ld(t), section="검증 대상",
+                       keywords=[t["name"]] + list(t.get("aliases", []))),
+          S.crumbs_ld(C, crumbs)]
+    fl = S.faq_ld(faq)
+    if fl:
+        ld.append(fl)
+    return ctx.page(path, t.get("seo_title") or f"{t['name']} 후기·가격·환불 정리", desc,
+                    body, active="/fact/", ld=ld, og_type="article", og_image=og,
+                    published=t.get("published") or t.get("checked"), modified=t.get("checked"))
 
 
 def build_reviews_page(ctx, targets, reviews):
@@ -288,9 +469,11 @@ def build_reviews_page(ctx, targets, reviews):
   </div>
 </section>
 """
-    return ctx.page("/reviews/", "팩트리뷰 — 외부 공개 후기와 인증 리뷰",
-                    "부업·수익화 강의에 대해 외부에 공개된 후기를 출처와 함께 요약하고, 구매·수료 증빙을 확인한 팩트리뷰를 따로 모읍니다.",
-                    body, active="/reviews/")
+    ld = [S.crumbs_ld(ctx.CONFIG, [("홈", "/"), ("팩트리뷰", "/reviews/")]),
+          {"@type": "CollectionPage", "name": "부업 강의 후기 모음", "url": ctx.CONFIG["BASE_URL"].rstrip("/") + "/reviews/", "inLanguage": "ko-KR"}]
+    return ctx.page("/reviews/", "부업 강의 후기 모음 — 블로그·수강평 출처 요약",
+                    "챌린지클래스, 월부월백, 아로스, 신사임당 스마트스토어, 에딧킴 등 부업·수익화 강의에 대해 블로그와 수강평에 공개된 후기를 출처와 함께 요약했습니다. 결제 여부와 판매처와의 관계도 함께 적습니다.",
+                    body, active="/reviews/", ld=ld)
 
 
 def build_records_page(ctx, records):
@@ -318,9 +501,10 @@ def build_records_page(ctx, records):
   </div>
 </section>
 """
-    return ctx.page("/records/", "공공기록·보도 — 부업 강의 피해 통계와 언론 보도",
-                    "한국소비자원 피해구제 통계, 방송·언론 보도 등 부업·수익화 강의 시장을 다룬 공개 기록을 모았습니다.",
-                    body, active="")
+    ld = [S.crumbs_ld(ctx.CONFIG, [("홈", "/"), ("공공기록·보도", "/records/")])]
+    return ctx.page("/records/", "부업 강의 피해 통계·언론 보도 모음",
+                    "한국소비자원 고액 부업 강의 피해구제 통계, 인터넷교육서비스 피해 분석, KBS 추적60분 등 부업·수익화 강의 시장을 다룬 공공기록과 보도를 모았습니다.",
+                    body, active="", ld=ld)
 
 
 def build_report_page(ctx, dispute_steps):
@@ -377,9 +561,10 @@ def build_report_page(ctx, dispute_steps):
   </div>
 </section>
 """
-    return ctx.page("/report/", "제보·정정·이의제기",
-                    "검증이 필요한 강의 제보, 사실 정보 정정 요청, 당사자 이의제기와 공식 답변 접수 방법과 처리 절차를 안내합니다.",
-                    body, active="")
+    ld = [S.crumbs_ld(ctx.CONFIG, [("홈", "/"), ("제보·정정·이의제기", "/report/")])]
+    return ctx.page("/report/", "부업 강의 제보·정정·이의제기",
+                    "검증이 필요한 부업 강의 제보, 가격·환불 등 사실 정보 정정 요청, 판매자·강사의 이의제기와 공식 답변을 받는 방법과 접수부터 회신까지의 처리 절차를 안내합니다.",
+                    body, active="", ld=ld)
 
 
 def home_fact_section(ctx, targets, reviews, records):

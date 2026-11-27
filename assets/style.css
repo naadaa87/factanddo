@@ -466,3 +466,95 @@ h3{color:var(--navy);letter-spacing:-.02em}
 }
 
 [hidden]{display:none!important}
+
+/* ============================================================
+   검색 노출 강화 (2026-11-28) — 답변 요약·FAQ·가이드·허브·용어집
+   ============================================================ */
+.foot-grid{grid-template-columns:1.5fr 1fr 1.2fr 1fr 1fr}
+nav.crumb{font-size:12.5px;color:var(--mut);margin-bottom:12px}
+nav.crumb a{color:var(--cobalt)}
+nav.crumb span[aria-current]{color:var(--mut)}
+.aka{margin-top:8px;font-size:13.5px;color:var(--mut)}
+.lead-q{margin-top:8px;font-size:18px;color:var(--navy);font-weight:600}
+.define-inline{margin-top:14px;color:var(--ink)!important;max-width:46em}
+.answer-box{background:#fff;border:1.5px solid var(--cobalt);border-radius:var(--r);padding:20px 22px;position:relative}
+.answer-box>b{display:inline-block;font-size:12.5px;font-weight:700;color:#fff;background:var(--cobalt);
+  padding:3px 10px;border-radius:99px;margin-bottom:10px}
+.answer-box p{font-size:15.5px;line-height:1.8;color:var(--ink)}
+.answer-box p+p{margin-top:6px}
+.define-box{background:var(--cobalt-t);border-radius:var(--r);padding:22px 24px;margin-bottom:26px}
+.define-box b{color:var(--navy);font-size:17px}
+.define-box p{margin-top:8px;font-size:15px;line-height:1.8}
+.faq-block{margin-top:28px}
+.faq-block>h2{font-size:21px;color:var(--navy);margin:6px 0 14px;letter-spacing:-.02em}
+.faq-list{display:grid;gap:10px}
+.faq-item{background:#fff;border:1px solid var(--line);border-radius:var(--r-s);padding:0 18px}
+.faq-item summary{cursor:pointer;list-style:none;padding:15px 26px 15px 0;position:relative}
+.faq-item summary::-webkit-details-marker{display:none}
+.faq-item summary::after{content:"+";position:absolute;right:0;top:12px;font-size:20px;color:var(--cobalt);font-weight:700}
+.faq-item[open] summary::after{content:"−"}
+.faq-item h3{display:inline;font-size:15.5px;color:var(--navy);font-weight:700;line-height:1.5}
+.faq-item p{padding:0 0 16px;font-size:15px;line-height:1.8;color:var(--ink)}
+.rel-block{margin-top:28px}
+.rel-block>h2{font-size:18px;color:var(--navy);margin-bottom:12px}
+.mini-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.mini-grid.one{grid-template-columns:1fr}
+.mini-card{display:grid;gap:4px;background:#fff;border:1px solid var(--line);border-radius:var(--r-s);padding:14px 16px;transition:border-color .15s}
+.mini-card:hover{border-color:var(--cobalt)}
+.mini-card b{color:var(--navy);font-size:15px;line-height:1.45}
+.mini-kind{font-family:var(--mono);font-size:11px;color:var(--cobalt)}
+.mini-card.guide .mini-kind{color:#C7482B}
+.mini-meta{font-size:12.5px;color:var(--mut);line-height:1.6}
+.topic-row{display:flex;gap:8px;flex-wrap:wrap;margin:4px 0 18px}
+.topic-chip{display:inline-flex;padding:8px 14px;border-radius:99px;background:var(--cobalt-t);color:var(--cobalt);
+  font-size:13.5px;font-weight:600;border:1px solid transparent}
+.topic-chip:hover{border-color:var(--cobalt)}
+.guide-card h3{font-size:17.5px;margin-top:10px;line-height:1.45}
+.guide-card h3 a:hover{color:var(--cobalt)}
+.guide-card p{font-size:14.5px;color:var(--mut);margin-top:8px}
+.g-cat+.g-cat{margin-top:40px}
+.g-cat>h2{font-size:20px;color:var(--navy);margin-bottom:14px}
+.g-meta{margin-top:12px;color:var(--mut);font-size:12.5px}
+.guide-body{padding-top:28px;padding-bottom:70px}
+.toc{margin-top:22px;background:var(--paper);border-radius:var(--r-s);padding:16px 20px}
+.toc b{font-size:13px;color:var(--navy)}
+.toc ul{list-style:none;margin:8px 0 0;display:grid;gap:5px;font-size:14px}
+.toc a{color:var(--cobalt)}
+.prose{margin-top:26px;font-size:16.5px;line-height:1.9;color:var(--ink)}
+.prose h2{font-size:22px;color:var(--navy);letter-spacing:-.02em;margin:40px 0 12px;line-height:1.4;scroll-margin-top:84px}
+.prose h3{font-size:18px;color:var(--navy);margin:28px 0 8px}
+.prose p{margin:12px 0}
+.prose ul,.prose ol{margin:12px 0 12px 22px;display:grid;gap:7px}
+.prose a{color:var(--cobalt);border-bottom:1px solid rgba(49,94,251,.35)}
+.prose strong{color:var(--navy)}
+.prose code{font-family:var(--mono);font-size:.9em;background:var(--paper);padding:1px 6px;border-radius:5px}
+.prose blockquote.note{margin:18px 0;padding:14px 18px;background:var(--coral-t);border-radius:var(--r-s);font-size:14.5px;color:#7A3A26;line-height:1.7}
+.md-table{width:100%;border-collapse:collapse;font-size:14.5px;margin:16px 0;background:#fff;border:1px solid var(--line);border-radius:var(--r-s);overflow:hidden}
+.md-table th{background:var(--navy);color:#fff;text-align:left;padding:10px 14px;font-size:13.5px}
+.md-table td{padding:10px 14px;border-bottom:1px solid var(--line);vertical-align:top;line-height:1.65}
+.md-table tr:last-child td{border-bottom:0}
+.src-block{margin-top:30px}
+.src-block h2{font-size:16px;color:var(--navy)}
+.src-block ul{margin:10px 0 0 18px;display:grid;gap:6px;font-size:14px}
+.src-block a{color:var(--cobalt);word-break:break-all}
+.g-cta{margin-top:30px;background:var(--paper);border:0}
+.cmp-table th small{display:block;font-weight:400;color:var(--mut);font-size:12px;margin-top:3px}
+.cmp-table th a{color:var(--cobalt);font-weight:700}
+.cmp-table td.num{text-align:center;font-family:var(--mono)}
+.cmp-table tbody th{background:#fff;color:var(--ink);font-size:14px;min-width:190px}
+.term-index{display:flex;flex-wrap:wrap;gap:6px 12px;font-size:13.5px;margin-bottom:24px}
+.term-index a{color:var(--cobalt)}
+.term-list{display:grid;gap:12px}
+.term{background:#fff;border:1px solid var(--line);border-radius:var(--r-s);padding:16px 18px;scroll-margin-top:84px}
+.term:target{border-color:var(--cobalt);box-shadow:0 0 0 3px var(--cobalt-t)}
+.term dt{font-weight:700;color:var(--navy);font-size:16px}
+.term dt small{display:inline-block;margin-left:8px;font-weight:400;color:var(--mut);font-size:12.5px}
+.term dd{margin-top:6px;font-size:15px;line-height:1.75}
+.term dd a{color:var(--cobalt)}
+@media (max-width:960px){.foot-grid{grid-template-columns:1fr 1fr}}
+@media (max-width:680px){
+  .mini-grid{grid-template-columns:1fr}
+  .prose{font-size:16px}
+  .prose h2{font-size:20px}
+  .foot-grid{grid-template-columns:1fr}
+}

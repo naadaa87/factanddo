@@ -57,9 +57,15 @@ GitHub `main` 브랜치에 커밋하면 Cloudflare Pages가 1~2분 안에 자동
 | `data/records.json` | 공공기록·보도 |
 | `data/cases.json` | 제보·이의제기 처리 경과 |
 | `data/services.json` | 생태계 서비스 |
-| `data/site.json` | 사이트 설정 (메일·양식 주소·공지) |
+| `data/site.json` | 사이트 설정 (메일·양식 주소·공지·검색엔진 확인 코드) |
+| `data/guides.json` | 가이드 글 (마크다운 본문·자주 묻는 질문·출처) |
+| `data/topics.json` | 분야별 비교 페이지 |
+| `data/glossary.json`, `data/faq.json` | 용어집, 자주 묻는 질문 |
 | `build.py` | 사이트 생성기 (표준 라이브러리만 사용) |
 | `pages_fact.py` | 검증 대상·후기·공공기록·제보 페이지 |
+| `pages_guides.py` | 가이드·분야별 비교·용어집·자주 묻는 질문 페이지 |
+| `seo.py`, `build_outputs.py` | 구조화 데이터·마크다운 변환 / robots·sitemap·RSS·llms.txt·IndexNow |
+| `make_og.py` | 글별 대표 이미지 만들기(로컬 전용, Pillow) |
 | `content_ko.py` | 정책 초안, E0–E5 기준, 평가 7차원 |
 | `assets/` | 스타일·스크립트·이미지 (`admin.js`, `admin.css` 는 관리자 화면) |
 | `dist/` | 빌드 결과물 (자동 생성, 커밋하지 않음) |
@@ -83,5 +89,37 @@ Cloudflare Pages 빌드 설정: Build command `python3 build.py` · Output `dist
 - 수집한 후기는 모두 E0(미인증)으로 표시한다
 - 판정은 당사자 통보 뒤에만 공개한다
 - 허위 평점·이용자 수·후기 수를 만들지 않는다. 평가점수와 검색 순위는 판매하지 않는다
+
+---
+
+## 5. 검색 노출(SEO·AEO·GEO) 운영
+
+### 사이트에 들어가 있는 것
+- **페이지마다**: 검색 제목·설명, 대표 이미지(카카오톡·SNS 공유용), 표준 주소(canonical), 구조화 데이터(JSON-LD — 글·경로·자주 묻는 질문·용어집), 색인 지시(robots)
+- **검증 대상 상세**: ‘한눈에 보기’ 답변 문단, 자동 생성 자주 묻는 질문 5개(가격·환불·운영 회사·후기·믿어도 될까), 다른 이름(별칭), 같은 분야 비교·관련 가이드 링크
+- **가이드 글** `/guide/` · **분야별 비교** `/topics/` · **용어집** `/glossary/` · **자주 묻는 질문** `/faq/`
+- **sitemap.xml**(수정일 포함) · **feed.xml**(RSS — 가이드+검증 대상) · **robots.txt**(검색·AI 검색 크롤러 허용)
+- **llms.txt / llms-full.txt** — ChatGPT·Claude·Perplexity 같은 AI 검색이 사이트 내용을 정확히 읽도록 정리한 요약본
+- **IndexNow** — main에 반영되면 3분 뒤 바뀐 주소를 네이버·빙에 자동으로 알림(`.github/workflows/indexnow.yml`), 관리자 화면 > 연결·백업에도 수동 버튼
+
+### 새 글을 쓸 때 (관리자 화면 > 가이드 글)
+1. **검색 제목**: 사람들이 실제로 치는 말을 앞에 (예: ‘온라인 강의 환불 규정’). 45자 이내.
+2. **핵심 요약**: 질문에 바로 답하는 2~3문장. 검색 결과와 AI 답변에 그대로 인용되기 좋은 형태.
+3. **본문**: `##` 소제목 3개 이상, 다른 페이지 링크 2개 이상(`[[target:대상ID]]`, `[[guide:글주소]]`).
+4. **자주 묻는 질문**: 실제 검색 문장처럼 2개 이상.
+5. 편집 화면 오른쪽 **SEO 점검**이 모두 ✓가 되도록 채우고 [사이트에 반영].
+6. 대표 이미지는 `python3 make_og.py` 로 만들 수 있습니다(선택 — 없으면 기본 이미지).
+
+### 표현 원칙
+- 업체명 옆에 ‘사기’, ‘먹튀’ 같은 단정 표현을 쓰지 않습니다(명예훼손 위험). 신뢰를 묻는 검색은 ‘믿어도 될까요?’ 질문과 업체를 특정하지 않는 구별법 가이드로 받습니다.
+
+### 운영자가 직접 해야 하는 설정 (한 번만)
+| 할 일 | 어디서 |
+|---|---|
+| 네이버 서치어드바이저: 소유확인 → 사이트맵 `https://factanddo.com/sitemap.xml` 제출 → RSS `https://factanddo.com/feed.xml` 제출 | searchadvisor.naver.com |
+| 구글 서치콘솔: 속성 추가 → HTML 태그 코드를 관리자 화면 > 사이트 설정 > ‘구글 서치콘솔 확인 코드’에 입력 → 사이트맵 제출 | search.google.com/search-console |
+| 빙 웹마스터: 구글 서치콘솔에서 가져오기(가장 쉬움) | bing.com/webmasters |
+| **Cloudflare AI 크롤러 차단 확인**: 현재 Cloudflare가 robots.txt 앞에 AI 학습용 크롤러 차단 규칙을 자동으로 붙이고 있습니다. AI 검색 답변(ChatGPT·Claude·Perplexity)에 출처로 더 많이 나오려면 Cloudflare 대시보드 > 해당 도메인 > AI Crawl Control(또는 Security > Bots)에서 관리형 robots.txt·AI 봇 차단 설정을 검토하세요. | dash.cloudflare.com |
+| (선택) Cloudflare > Caching > Configuration > **Crawler Hints** 켜기 — IndexNow 자동 전송을 Cloudflare도 함께 해 줍니다 | dash.cloudflare.com |
 
 © 2026 팩트앤두 · FACT&DO
